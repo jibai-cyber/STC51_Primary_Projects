@@ -1,0 +1,379 @@
+C51 COMPILER V9.54   MAIN                                                                  02/07/2023 23:02:55 PAGE 1   
+
+
+C51 COMPILER V9.54, COMPILATION OF MODULE MAIN
+OBJECT MODULE PLACED IN .\Objects\main.obj
+COMPILER INVOKED BY: C:\keil5\C51\BIN\C51.EXE main.c OPTIMIZE(8,SPEED) BROWSE DEBUG OBJECTEXTEND PRINT(.\Listings\main.l
+                    -st) TABS(2) OBJECT(.\Objects\main.obj)
+
+line level    source
+
+   1          #include <INTRINS.h>
+   2          #include <REGX52.H>
+   3          #include <string.h>
+   4          #include "LCD1602.h"
+   5          #include "Delay.h"
+   6          #include "DHT11.h"
+   7          #include "MatrixKey.h"
+   8          #include "UART.h"
+   9          #include "Buzzer.h"
+  10          #include "Timer0.h"
+  11          #include "IR.h"
+  12          #include "Int0.h"
+  13          /*
+  14          *开机后会有几个状态
+  15          *RH代表湿度
+  16          *C表示摄氏度
+  17          *TZ和RZ分别是温湿度的上限（没设置下限，感觉不太实用，而且一般很难到下限
+  18          *红外遥控器控制开关和静音，若静音则不会报警，但是会继续监测温湿度，LCD会
+             -显示'M'，关机状态下有呼吸灯慢闪，LCD显示OFF
+  19          *因为部分引脚有占用，所以用矩阵键盘的第二列来调整TZ和RZ的值。   RZ范围：0~9
+             -9  TZ范围：0~55
+  20          *温度到达一定范围风扇会自行转动，一共四个挡位，LCD的"Spd"会显示速度
+  21          *若超过TZ和RZ，蓝牙会通过串口不断发出警报（用遥控关机后不会）并提示有哪�
+             -�超标
+  22          *向蓝牙发送"call",则可通过串口接收到温湿度数据
+  23          */
+  24          sbit Motor = P1^0;
+  25          sbit LED = P2^0;
+  26          #define uchar unsigned char
+  27          #define uint unsigned int
+  28          uchar rec_dat[15],RH,TH,RZ=80,TZ=30,flagR=0,flagT=0,keynum=0,mode=20,Command,cnt=1,flag=1,cnt1=0,flagn=1,f
+             -lags=0;
+  29          
+  30          void main()
+  31          {
+  32   1        uchar i,Time;
+  33   1        Delay(1500);    //DHT11上电后要等待1S以越过不稳定状态在此期间不能发送任何指令
+  34   1        UART_Init();
+  35   1         LCD_Init();   //lcd1602初始化
+  36   1        IR_Init();
+  37   1        //Timer0_Init();
+  38   1        Motor = 0;
+  39   1        LCD_ShowString(1,15,"ON");
+  40   1         while(1)
+  41   1         {   
+  42   2           keynum = MatrixKey();
+  43   2           Motor = 0;
+  44   2           
+  45   2           if(IR_GetDataFlag())
+  46   2           {
+  47   3              Command=IR_GetCommand();    //获取遥控器命令码
+  48   3              if(Command==IR_POWER)
+  49   3              {
+  50   4                cnt++;
+C51 COMPILER V9.54   MAIN                                                                  02/07/2023 23:02:55 PAGE 2   
+
+  51   4                cnt%=2; //始终在01状态
+  52   4                if(cnt)
+  53   4                {
+  54   5                  UART_Sendstring("ON!");
+  55   5                  LCD_ShowString(1,14,"   ");
+  56   5                  LCD_ShowString(1,15,"ON");
+  57   5                  flag = 1;
+  58   5                }
+  59   4                else
+  60   4                {
+  61   5                  UART_Sendstring("OFF!");
+  62   5                  LCD_ShowString(1,14,"OFF");
+  63   5                  flag = 0;
+  64   5                }
+  65   4              }
+  66   3              
+  67   3              
+  68   3              if(Command==IR_MUTE)
+  69   3              {
+  70   4                cnt1++;
+  71   4                cnt1%=2;  //始终在01状态
+  72   4                if(cnt1)
+  73   4                {
+  74   5                  flagn = 0;
+  75   5                  UART_Sendstring("Mute!");
+  76   5                  LCD_ShowChar(1,11,'M');
+  77   5                }
+  78   4                  
+  79   4                else
+  80   4                {
+  81   5                  flagn = 1;
+  82   5                  LCD_ShowChar(1,11,' ');
+  83   5                }
+  84   4              }
+  85   3              
+  86   3           }
+  87   2           if(flag)
+  88   2           {
+  89   3              switch(keynum)  //独立按键会有引脚冲突(P3)
+  90   3            {
+  91   4              case 2:
+  92   4                if(RZ==0) RZ = 99;
+  93   4                else RZ--;
+  94   4                break;
+  95   4              case 6:
+  96   4                if(RZ==99) RZ = 0;
+  97   4                else RZ++;
+  98   4                break;
+  99   4              case 10:
+ 100   4                if(TZ==0) TZ = 55;
+ 101   4                else TZ--;
+ 102   4                break;
+ 103   4              case 14:
+ 104   4                if(TZ==55) TZ = 0;
+ 105   4                else TZ++;
+ 106   4                break;
+ 107   4            }
+ 108   3             
+ 109   3             LCD_ShowString(2,1,"RZ    TZ");
+ 110   3             LCD_ShowNum(2,3,RZ,2);
+ 111   3             LCD_ShowNum(2,9,TZ,2);
+ 112   3            
+C51 COMPILER V9.54   MAIN                                                                  02/07/2023 23:02:55 PAGE 3   
+
+ 113   3              DHT11_receive(&RH,&TH);
+ 114   3              if(flags)
+ 115   3              {
+ 116   4                flags = 0;
+ 117   4                UART_Sendstring("RH:");
+ 118   4                UART_SendByte('0'+(RH/10));
+ 119   4                UART_SendByte('0'+(RH%10));
+ 120   4                UART_Sendstring(" TH:");
+ 121   4                UART_SendByte('0'+(TH/10));
+ 122   4                UART_SendByte('0'+(TH%10));
+ 123   4              }
+ 124   3            
+ 125   3              
+ 126   3                rec_dat[0]='0'+(RH/10);
+ 127   3                rec_dat[1]='0'+(RH%10);
+ 128   3                rec_dat[2]='R';
+ 129   3                rec_dat[3]='H';
+ 130   3                rec_dat[4]=' ';
+ 131   3                rec_dat[5]=' ';
+ 132   3                rec_dat[6]='0'+(TH/10);
+ 133   3                rec_dat[7]='0'+(TH%10);
+ 134   3                rec_dat[8]='C';
+ 135   3               LCD_ShowString(1,1,rec_dat); 
+ 136   3            
+ 137   3        //    Counter++;
+ 138   3        //    Counter%=100; //计数值变化范围限制在0~99
+ 139   3            
+ 140   3            
+ 141   3             if(RH>=RZ)
+ 142   3               flagR = 1;
+ 143   3             if(TH>=TZ)
+ 144   3               flagT = 1;
+ 145   3             
+ 146   3             if(TH>=16 && TH<20)
+ 147   3               mode = 1;
+ 148   3             else if(TH>=20 && TH<25)
+ 149   3               mode = 2;
+ 150   3             else if(TH>=25)
+ 151   3               mode = 3;
+ 152   3             else mode = 0;
+ 153   3             
+ 154   3             switch(mode)
+ 155   3            {
+ 156   4              case 0:
+ 157   4                LCD_ShowString(2,12,"Spd:");
+ 158   4                LCD_ShowNum(2,16,mode,1);
+ 159   4                Motor = 0;
+ 160   4                break;
+ 161   4              case 1:
+ 162   4                LCD_ShowString(2,12,"Spd:");
+ 163   4                LCD_ShowNum(2,16,mode,1);
+ 164   4                Motor = 1;
+ 165   4                Delay(100);
+ 166   4                Motor = 0;
+ 167   4              //Delay(10);  //不用Delay，实测占空比够用
+ 168   4                break;
+ 169   4              case 2:
+ 170   4                LCD_ShowString(2,12,"Spd:");
+ 171   4                LCD_ShowNum(2,16,mode,1);
+ 172   4                Motor = 1;
+ 173   4                Delay(300);
+ 174   4                Motor = 0;
+C51 COMPILER V9.54   MAIN                                                                  02/07/2023 23:02:55 PAGE 4   
+
+ 175   4                break;
+ 176   4              case 3:
+ 177   4                LCD_ShowString(2,12,"Spd:");
+ 178   4                LCD_ShowNum(2,16,mode,1);
+ 179   4                Motor = 1;
+ 180   4                Delay(600);
+ 181   4                Motor = 0;
+ 182   4                break;
+ 183   4            }
+ 184   3            
+ 185   3        //    if(Counter<Compare) //计数值小于比较值
+ 186   3        //    {
+ 187   3        //      Motor=1;    //输出1
+ 188   3        //    }
+ 189   3        //    else        //计数值大于比较值
+ 190   3        //    {
+ 191   3        //      Motor=0;    //输出0
+ 192   3        //    }
+ 193   3             switch(flagR+flagT)
+ 194   3            {
+ 195   4              case 1:
+ 196   4                if(flagR==1)
+ 197   4                {
+ 198   5                  flagR = 0;
+ 199   5                  UART_Sendstring("RH exceed!");
+ 200   5                }
+ 201   4                else if(flagT==1)
+ 202   4                {
+ 203   5                  flagT = 0;
+ 204   5                  UART_Sendstring("RT exceed!");
+ 205   5                }
+ 206   4                if(flagn)
+ 207   4                  for(i=0;i<3;i++)
+ 208   4                  {
+ 209   5                    Buzzer_Time(300);
+ 210   5                    Delay(5);
+ 211   5                  }
+ 212   4                break;
+ 213   4              case 2:
+ 214   4                flagR = 0;
+ 215   4                flagT = 0;
+ 216   4                UART_Sendstring("ALL exceed!");
+ 217   4                if(flagn)
+ 218   4                  Buzzer_Time(2000);
+ 219   4                break;
+ 220   4              default:
+ 221   4                break;
+ 222   4            }
+ 223   3           }
+ 224   2           
+ 225   2           else
+ 226   2           {
+ 227   3             for(Time=0;Time<100;Time++)    //改变亮灭时间，由暗到亮
+ 228   3            {
+ 229   4              for(i=0;i<20;i++)     //计次延时
+ 230   4              {
+ 231   5                LED=0;          //LED亮
+ 232   5                Delay1(Time);     //延时Time
+ 233   5                LED=1;          //LED灭
+ 234   5                Delay1(100-Time);   //延时100-Time
+ 235   5                
+ 236   5                if(IR_GetDataFlag())
+C51 COMPILER V9.54   MAIN                                                                  02/07/2023 23:02:55 PAGE 5   
+
+ 237   5               {
+ 238   6                  Command=IR_GetCommand();    //获取遥控器命令码
+ 239   6                  if(Command==IR_POWER)
+ 240   6                  {
+ 241   7                    cnt++;
+ 242   7                    cnt%=2; //始终在01状态
+ 243   7                  }
+ 244   6                  if(cnt)
+ 245   6                  {
+ 246   7                    UART_Sendstring("ON!");
+ 247   7                    LCD_ShowString(1,14,"   ");
+ 248   7                    LCD_ShowString(1,15,"ON");
+ 249   7                    flag = 1;
+ 250   7                  }
+ 251   6                  else
+ 252   6                  {
+ 253   7                    UART_Sendstring("OFF!");
+ 254   7                    LCD_ShowString(1,14,"OFF");
+ 255   7                    flag = 0;
+ 256   7                  }
+ 257   6                  
+ 258   6                  goto out;
+ 259   6                }
+ 260   5              }
+ 261   4            }
+ 262   3            for(Time=100;Time>0;Time--)   //改变亮灭时间，由亮到暗
+ 263   3            {
+ 264   4              for(i=0;i<20;i++)     //计次延时
+ 265   4              {
+ 266   5                LED=0;          //LED亮
+ 267   5                Delay1(Time);     //延时Time
+ 268   5                LED=1;          //LED灭
+ 269   5                Delay1(100-Time);   //延时100-Time
+ 270   5                if(IR_GetDataFlag())
+ 271   5               {
+ 272   6                  Command=IR_GetCommand();    //获取遥控器命令码
+ 273   6                  if(Command==IR_POWER)
+ 274   6                  {
+ 275   7                    cnt++;
+ 276   7                    cnt%=2; //始终在01状态
+ 277   7                  }
+ 278   6                  if(cnt)
+ 279   6                  {
+ 280   7                    UART_Sendstring("ON!");
+ 281   7                    LCD_ShowString(1,14,"   ");
+ 282   7                    LCD_ShowString(1,15,"ON");
+ 283   7                    flag = 1;
+ 284   7                  }
+ 285   6                  else
+ 286   6                  {
+ 287   7                    UART_Sendstring("OFF!");
+ 288   7                    LCD_ShowString(1,14,"OFF");
+ 289   7                    flag = 0;
+ 290   7                  }
+ 291   6                  
+ 292   6                  goto out;
+ 293   6               }
+ 294   5              }
+ 295   4            }
+ 296   3           }
+ 297   2           out: ;
+ 298   2         }
+C51 COMPILER V9.54   MAIN                                                                  02/07/2023 23:02:55 PAGE 6   
+
+ 299   1      }
+ 300          
+ 301          void UART_Routine() interrupt 4 //好像和LCD的显示二进制数字函数不能共存
+ 302          {
+ 303   1        unsigned char bytedata = '\0';
+ 304   1        static unsigned char str[32] = {'\0'},str1[5] = "call";
+ 305   1        if(RI==1)
+ 306   1        {
+ 307   2          bytedata = SBUF;
+ 308   2          if(bytedata != '\n')
+ 309   2          {
+ 310   3            strncat(str,&bytedata,1);
+ 311   3              if(strcmp(str,str1)==0)
+ 312   3              {
+ 313   4                flags=1;
+ 314   4                cnt = 0;
+ 315   4              }
+ 316   3          }
+ 317   2          
+ 318   2            
+ 319   2          
+ 320   2          else
+ 321   2          {
+ 322   3            memset(str,'\0',sizeof(str));
+ 323   3          }
+ 324   2          RI=0;
+ 325   2        }
+ 326   1      }
+ 327          //void Timer0_Routine() interrupt 1
+ 328          //{
+ 329          //  TL0 = 0x9C;   //设置定时初值
+ 330          //  TH0 = 0xFF;   //设置定时初值
+ 331          //  Counter++;
+ 332          //  Counter%=100; //计数值变化范围限制在0~99
+ 333          //  if(Counter<Compare) //计数值小于比较值
+ 334          //  {
+ 335          //    Motor=1;    //输出1
+ 336          //  }
+ 337          //  else        //计数值大于比较值
+ 338          //  {
+ 339          //    Motor=0;    //输出0
+ 340          //  }
+ 341          //}
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =   1174    ----
+   CONSTANT SIZE    =     83    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =     66       3
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)
