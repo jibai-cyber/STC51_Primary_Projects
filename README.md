@@ -31,7 +31,10 @@ Including but not limited to:
 - Array simulation of reverse Polish notation
 - Get required data using IIC/ADC
 - Timer priority design
-- The Use of ROM/RAM 
+- The Use of ROM/RAM
+
+## Project start date
+January 2023
 
 ## To-do task
 1. The code needs to be cleaned.
